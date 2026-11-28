@@ -8,6 +8,8 @@ use AutoHeal\Laravel\Transport\DeliveryStatus;
 /**
  * Sends one event straight away and says what AutoHeal answered. The exit code stays successful
  * whatever AutoHeal answers, so an AutoHeal outage never fails a deploy pipeline or the scheduler.
+ * A quota refusal is explained as a warning: when the quota resets, what is held back until then,
+ * and that heartbeats and health checks are still accepted.
  */
 trait ReportsDelivery
 {

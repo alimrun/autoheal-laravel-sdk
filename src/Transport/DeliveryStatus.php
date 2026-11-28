@@ -8,6 +8,7 @@ enum DeliveryStatus: string
     case QUEUED = 'queued';
     case REFUSED = 'refused';
     case REJECTED = 'rejected';
+    case QUOTA_EXCEEDED = 'quota_exceeded';
     case UNREACHABLE = 'unreachable';
     case PAUSED = 'paused';
     case DISABLED = 'disabled';

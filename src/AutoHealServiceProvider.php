@@ -42,6 +42,7 @@ final class AutoHealServiceProvider extends ServiceProvider
         $this->app->singleton(Buffer::class);
         $this->app->singleton(CacheClearer::class);
         $this->app->singleton(CircuitBreaker::class);
+        $this->app->singleton(QuotaHold::class);
         $this->app->singleton(EventContext::class);
         $this->app->singleton(EventFactory::class);
         $this->app->singleton(
@@ -109,13 +110,14 @@ final class AutoHealServiceProvider extends ServiceProvider
     }
 
     /**
-     * A message that carries an exception was already captured as that exception. The breaker's
-     * own warning is skipped so a pause never reports itself.
+     * A message that carries an exception was already captured as that exception. The warnings of
+     * the breaker and the quota hold are skipped so the SDK never reports itself.
      */
     private function captureLogs(): void
     {
         $this->events()->listen(MessageLogged::class, function (MessageLogged $logged): void {
             if ($this->app->make(CircuitBreaker::class)->isWarning()
+                || $this->app->make(QuotaHold::class)->isWarning()
                 || ($logged->context['exception'] ?? null) instanceof Throwable
                 || ! $this->meetsLogLevel((string) $logged->level)) {
                 return;

@@ -12,6 +12,7 @@ use Illuminate\Queue\InteractsWithQueue;
  * Carries a batch whose event ids were fixed at capture time, so a retry after a lost answer is
  * stored once. A failed attempt releases the job instead of throwing: a thrown exception would be
  * reported by the worker, captured again, and fill the host's failed jobs with AutoHeal's outages.
+ * A quota refusal is final: AutoHeal would refuse the same events again until the quota resets.
  */
 final class SendEvents implements ShouldQueue
 {
@@ -34,7 +35,7 @@ final class SendEvents implements ShouldQueue
     {
         $result = $autoHeal->sendNow($this->events);
 
-        if ($result->status === DeliveryStatus::ACCEPTED) {
+        if (in_array($result->status, [DeliveryStatus::ACCEPTED, DeliveryStatus::QUOTA_EXCEEDED], true)) {
             return;
         }
 

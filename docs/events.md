@@ -32,7 +32,7 @@ The event's severity follows the level:
 
 In the log context, objects are sent as their class name only, such as `[object App\Models\Order]`, never their contents. Nesting deeper than 5 levels becomes `[nested too deep]`.
 
-The SDK's own warnings, such as the one it writes when it pauses sending, are never reported.
+The SDK's own warnings, such as the ones it writes when it pauses sending or holds back events for the monthly quota, are never reported.
 
 ### Context
 
@@ -78,8 +78,8 @@ php artisan autoheal:test
 Sends a test exception, `AutoHeal test exception from autoheal:test`, and says whether AutoHeal accepted it. It has no arguments or options.
 
 - It exits successfully only when AutoHeal accepted the event, and prints the event's ID.
-- It exits with an error when the SDK is not configured, the key was refused, the event was rejected, or AutoHeal could not be reached.
-- It sends even while sending is paused, and a failure does not start a pause, so you can run it again right after fixing the connection.
+- It exits with an error when the SDK is not configured, the key was refused, the event was rejected, the organization's monthly event quota is reached, or AutoHeal could not be reached. Over the quota it says when the quota resets and that heartbeats and health checks are still accepted.
+- It sends even while sending is paused or events are held back for the quota, and it starts neither, so you can run it again right after fixing the connection.
 
 ### `autoheal:deploy`
 

@@ -15,7 +15,8 @@ use Throwable;
 
 /**
  * The SDK's entry point. Everything that can fail runs isolated: a failure pauses sending and is
- * logged once, and never reaches the application, its responses or its exit codes.
+ * logged once, and never reaches the application, its responses or its exit codes. A quota refusal
+ * is not a failure: it holds back the events that count towards the quota and pauses nothing.
  */
 final class AutoHeal
 {
@@ -27,6 +28,7 @@ final class AutoHeal
         private Buffer $buffer,
         private EventFactory $eventFactory,
         private CircuitBreaker $circuitBreaker,
+        private QuotaHold $quotaHold,
     ) {
     }
 
@@ -54,7 +56,7 @@ final class AutoHeal
 
     public function captureException(Throwable $exception): void
     {
-        $this->record(fn (): array => $this->eventFactory->exception($exception));
+        $this->record('exception', fn (): array => $this->eventFactory->exception($exception));
     }
 
     /**
@@ -62,22 +64,22 @@ final class AutoHeal
      */
     public function captureLog(string $level, string $message, array $context = [], ?string $channel = null): void
     {
-        $this->record(fn (): ?array => $this->eventFactory->errorLog($level, $message, $context, $channel));
+        $this->record('error_log', fn (): ?array => $this->eventFactory->errorLog($level, $message, $context, $channel));
     }
 
     public function deployment(string $release, ?string $source = null): void
     {
-        $this->record(fn (): ?array => $this->eventFactory->deployment($release, $source));
+        $this->record('deployment', fn (): ?array => $this->eventFactory->deployment($release, $source));
     }
 
     public function heartbeat(string $name, ?int $every = null): void
     {
-        $this->record(fn (): ?array => $this->eventFactory->heartbeat($name, $every));
+        $this->record('heartbeat', fn (): ?array => $this->eventFactory->heartbeat($name, $every));
     }
 
     public function healthCheck(string $name, string $status, ?int $latencyMs = null): void
     {
-        $this->record(fn (): ?array => $this->eventFactory->healthCheck($name, $status, $latencyMs));
+        $this->record('health_check', fn (): ?array => $this->eventFactory->healthCheck($name, $status, $latencyMs));
     }
 
     /**
@@ -122,16 +124,18 @@ final class AutoHeal
     }
 
     /**
+     * An event the buffer would drop is not built, so a held-back exception costs no stack walk.
+     *
      * @param  Closure(): (array<string, mixed>|null)  $makeEvent
      */
-    private function record(Closure $makeEvent): void
+    private function record(string $type, Closure $makeEvent): void
     {
         if (! $this->isEnabled()) {
             return;
         }
 
-        $this->isolated(function () use ($makeEvent): void {
-            if ($this->buffer->isFull()) {
+        $this->isolated(function () use ($type, $makeEvent): void {
+            if ($this->buffer->isFull() || $this->buffer->holdsBack($type)) {
                 $this->buffer->countDropped();
 
                 return;
@@ -158,6 +162,10 @@ final class AutoHeal
             $result = $transport->send($events);
         } catch (Throwable) {
             $result = DeliveryResult::unreachable();
+        }
+
+        if ($result->status === DeliveryStatus::QUOTA_EXCEEDED && $result->resetsAt !== null) {
+            $this->quotaHold->start($result->resetsAt, $result->refused);
         }
 
         if ($result->failed()) {

@@ -2,6 +2,18 @@
 
 All notable changes to this package are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-11-26
+
+### Added
+
+- Every send declares quota support with the header `AutoHeal-Quota-Aware: 1`. When AutoHeal answers that the organization's monthly event quota is reached (`telemetry_quota_exceeded_429`), the SDK holds back exceptions, error logs and deployments until the reset time it was given, and counts them as dropped. Heartbeats and health checks keep being sent.
+- The hold is shared through the application cache under `autoheal:quota_held_until`, so queued jobs and console commands hold back the same events. It logs one warning on the application's log.
+- `autoheal:test` and `autoheal:deploy` say when the quota resets and that heartbeats and health checks are still accepted. `autoheal:heartbeat` and `autoheal:health` send as usual during a hold.
+
+### Changed
+
+- A quota answer does not pause sending, so heartbeats and health checks are never stopped by it, and a queued batch the quota refused is not retried.
+
 ## [0.1.0] - 2026-11-13
 
 The first release.
@@ -18,4 +30,5 @@ The first release.
 - A Testbench workbench with a sample route for trying the SDK against a local platform.
 - Published under the MIT license, with Composer metadata for Packagist.
 
+[0.2.0]: https://github.com/alimrun/autoheal-laravel-sdk/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/alimrun/autoheal-laravel-sdk/releases/tag/v0.1.0

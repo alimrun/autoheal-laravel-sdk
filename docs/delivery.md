@@ -23,7 +23,7 @@ At most 50 events are kept for one request, job or command. Further events are d
 
 ## Sending over HTTP
 
-With `AUTOHEAL_TRANSPORT=http`, the default, the events are sent in one `POST` to `<AUTOHEAL_ENDPOINT>/telemetry/events`, with the SDK key as a bearer token.
+With `AUTOHEAL_TRANSPORT=http`, the default, the events are sent in one `POST` to `<AUTOHEAL_ENDPOINT>/telemetry/events`, with the SDK key as a bearer token and the header `AutoHeal-Quota-Aware: 1` (see [Monthly event quota](#monthly-event-quota)).
 
 Each send waits at most 1 second to connect and 2 seconds in total. A send that has not finished by then counts as unreachable.
 
@@ -36,6 +36,7 @@ With `AUTOHEAL_TRANSPORT=queue`, the events of a request, job or command are han
 - Every attempt sends the same event identifiers, so AutoHeal stores each event once even when an answer was lost.
 - A failed attempt releases the job instead of throwing, so AutoHeal outages never fill the application's failed jobs. After the third attempt the job ends quietly and the events are dropped.
 - While sending is paused, an attempt does not send and the job is released for its next attempt.
+- When AutoHeal refuses the batch for the monthly event quota, the job ends without another attempt: the same events would be refused again until the quota resets.
 
 The artisan commands send over HTTP even when the transport is `queue`.
 
@@ -51,6 +52,23 @@ The artisan commands send over HTTP even when the transport is `queue`.
 An AutoHeal outage costs the application one connect timeout per pause, not one per request.
 
 `autoheal:test` ignores a pause and does not start one, so you can use it to check the connection after fixing it. A successful test does not end a running pause. See [Troubleshooting](troubleshooting.md#sending-is-paused).
+
+## Monthly event quota
+
+AutoHeal plans can limit how many events an organization sends each month. Exceptions, error logs and deployments count towards that quota. Heartbeats and health checks never count and are never refused, so downtime detection keeps working over the quota.
+
+Every send carries the header `AutoHeal-Quota-Aware: 1`. When AutoHeal refuses events of a batch for the quota, it answers 429 with the code `telemetry_quota_exceeded_429`, the number refused and the time the quota resets. The other events of the batch, such as its heartbeats, are stored. The SDK then:
+
+- holds back new exceptions, error logs and deployments until the reset time. They are dropped and counted with the other dropped events, as `sdk.dropped_events` on the next event that is sent;
+- keeps sending heartbeats and health checks straight away, from the commands and from code;
+- does not pause sending. The quota answer is not a failure, so the 60-second pause described below does not start;
+- logs one warning on the application's log, such as `AutoHeal is holding back exceptions, error logs and deployments until 2026-12-01T00:00:00Z: the organization's monthly event quota is reached. Heartbeats and health checks are still sent.` The warning's context carries the number refused and the reset time. The SDK never reports its own warning.
+
+The hold is kept in the process and in the application's default cache, under the key `autoheal:quota_held_until`, which expires at the reset time. Other requests, queued jobs and console commands of the application hold back the same events. If the cache itself fails, the hold is kept in the process only. A hold lasts at most 32 days, whatever reset time AutoHeal gives.
+
+`autoheal:deploy` sends its deployment even during a hold, and prints AutoHeal's answer. `autoheal:test` ignores the hold and does not start one. Both say when the quota resets. See [Troubleshooting](troubleshooting.md#the-monthly-event-quota-is-reached).
+
+Versions of the SDK before 0.2.0 do not send the header. AutoHeal answers them with the usual 202, with the refused events and the quota in its content, so they do not pause sending, but they keep sending events that are refused.
 
 ## What is never sent
 

@@ -24,6 +24,7 @@ These are the messages `autoheal:test`, `autoheal:deploy`, `autoheal:heartbeat` 
 | `AutoHeal refused the SDK key: its environment or organization cannot receive events right now (...)` | AutoHeal answered 403. | Check the environment and the organization in the AutoHeal dashboard. |
 | `AutoHeal rejected the event (...)` | AutoHeal answered with another error, such as 404, 429 or 500. | Check that `AUTOHEAL_ENDPOINT` is the API base, such as `https://autoheal.example.com/api/v1`, without `/telemetry/events`. For 429, wait. Otherwise check the platform. |
 | `AutoHeal could not be reached at the configured endpoint.` | No answer within 1 second to connect or 2 seconds in total. | Check the endpoint's host, port and scheme, DNS, and the firewall from this server. |
+| `AutoHeal refused <n> events: the organization's monthly event quota is reached until <time> UTC. ...` | AutoHeal answered 429 with `telemetry_quota_exceeded_429`. Heartbeats and health checks are still accepted. | See [The monthly event quota is reached](#the-monthly-event-quota-is-reached). |
 | `Sending is paused after a failed send. Try again in a minute.` | An earlier send failed, and sending is paused. | See [Sending is paused](#sending-is-paused). `autoheal:test` is not affected. |
 
 The text in brackets is AutoHeal's answer code, such as `sdk_key_unauthenticated_401`, or the HTTP status when there is none.
@@ -61,6 +62,26 @@ php artisan cache:forget autoheal:paused_until
 
 Long-running processes, such as queue workers and Octane, also keep the pause in memory until it runs out or they restart.
 
+## The monthly event quota is reached
+
+When the organization has sent its monthly quota of exceptions, error logs and deployments, AutoHeal refuses further ones until the quota resets. The SDK logs one warning:
+
+| Warning | Meaning |
+|---|---|
+| `AutoHeal is holding back exceptions, error logs and deployments until <time>: the organization's monthly event quota is reached. Heartbeats and health checks are still sent.` | AutoHeal refused events for the quota. |
+
+Until the reset time, exceptions, error logs and deployments are dropped and counted, as `sdk.dropped_events`. Heartbeats and health checks are sent as usual, and sending is not paused. Sending held-back events starts again by itself at the reset time. See [Monthly event quota](delivery.md#monthly-event-quota).
+
+`autoheal:test` exits with an error while the quota is reached, since its test exception is not stored. Its message gives the reset time.
+
+To send again before the reset, raise the organization's quota in AutoHeal, then remove the hold from the application cache:
+
+```bash
+php artisan cache:forget autoheal:quota_held_until
+```
+
+Long-running processes, such as queue workers and Octane, also keep the hold in memory until it runs out or they restart.
+
 ## Nothing reaches AutoHeal
 
 Check these in order:
@@ -70,12 +91,13 @@ Check these in order:
 3. The exception is reported. Exceptions in the application's `dontReport` list, and exceptions it handles without calling `report()`, are not sent.
 4. The log line is at `AUTOHEAL_LOG_LEVEL` or above. The default is `error`.
 5. Sending is not paused. Look for `AutoHeal paused sending` in the application's log.
-6. With `AUTOHEAL_TRANSPORT=queue`, a queue worker is running on the application's default queue connection.
-7. A heartbeat, health check or deployment reported from code is sent only when the request, job or command ends, or when you call `AutoHeal::flush()`.
+6. The monthly event quota is not reached. Look for `AutoHeal is holding back` in the application's log.
+7. With `AUTOHEAL_TRANSPORT=queue`, a queue worker is running on the application's default queue connection.
+8. A heartbeat, health check or deployment reported from code is sent only when the request, job or command ends, or when you call `AutoHeal::flush()`.
 
 ## Some events are missing
 
-At most 50 events are kept for one request, job or command. The rest are dropped, and the number dropped is sent with the last event as `sdk.dropped_events`. An event larger than 64000 bytes is shrunk, so its log context or some stack frames may be left out.
+At most 50 events are kept for one request, job or command. The rest are dropped, and the number dropped is sent with the last event as `sdk.dropped_events`. Exceptions, error logs and deployments are also dropped and counted while the monthly event quota is reached (see [The monthly event quota is reached](#the-monthly-event-quota-is-reached)). An event larger than 64000 bytes is shrunk, so its log context or some stack frames may be left out.
 
 ## A secret was not redacted
 

@@ -29,12 +29,14 @@ php artisan autoheal:test
 
 Exceptions and error logs now reach AutoHeal. Deployments, heartbeats and health checks are shown below and in [Events and commands](docs/events.md).
 
+When the organization reaches its monthly event quota, the SDK holds back exceptions, error logs and deployments until the quota resets, and keeps sending heartbeats and health checks. See [Monthly event quota](docs/delivery.md#monthly-event-quota).
+
 ## Documentation
 
 - [Configuration](docs/configuration.md): every key, its environment variable and default.
 - [Events and commands](docs/events.md): what is reported, the artisan commands and the facade.
 - [Cache hook](docs/cache-hook.md): let the agent clear a cache during recovery.
-- [Delivery](docs/delivery.md): when events are sent, queued delivery, outages and what is never sent.
+- [Delivery](docs/delivery.md): when events are sent, queued delivery, outages, the monthly event quota and what is never sent.
 - [Troubleshooting](docs/troubleshooting.md): command messages and common problems.
 - [Development](docs/development.md): tests, Pint, PHPStan and the sample application.
 - [Changelog](CHANGELOG.md)

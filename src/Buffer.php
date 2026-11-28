@@ -4,7 +4,9 @@ namespace AutoHeal\Laravel;
 
 /**
  * Holds the events of one request, job or command until they are flushed. Further events are
- * dropped and counted, so an error storm cannot grow memory without bound.
+ * dropped and counted, so an error storm cannot grow memory without bound. While the quota hold
+ * lasts, exceptions, error logs and deployments are dropped and counted too, so they cannot take
+ * the places of heartbeats and health checks.
  */
 final class Buffer
 {
@@ -15,9 +17,21 @@ final class Buffer
 
     private int $dropped = 0;
 
+    public function __construct(private QuotaHold $quotaHold)
+    {
+    }
+
     public function isFull(): bool
     {
         return count($this->events) >= self::CAPACITY;
+    }
+
+    /**
+     * True while events of this type are held back for the monthly quota.
+     */
+    public function holdsBack(string $type): bool
+    {
+        return $this->quotaHold->holds($type);
     }
 
     public function countDropped(): void
@@ -30,7 +44,7 @@ final class Buffer
      */
     public function push(array $event): void
     {
-        if ($this->isFull()) {
+        if ($this->isFull() || (is_string($event['type'] ?? null) && $this->holdsBack($event['type']))) {
             $this->countDropped();
 
             return;
