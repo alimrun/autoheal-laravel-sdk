@@ -1,5 +1,5 @@
 {
-    "description": "Shared redaction cases. The platform redacts telemetry with these rules before storage, and the Laravel SDK before sending; both test suites run every case. Each input is passed to the redactor and must equal its expected value. Keys are matched case-insensitively with '-' and '_' ignored. All secrets here are made up.",
+    "description": "Shared redaction cases. The platform redacts telemetry with these rules before storage, and the Laravel SDK before sending; both test suites run every case. Each input is passed to the redactor and must equal its expected value. Keys are matched case-insensitively with '-' and '_' ignored. All secrets here are made up. The personal_data_cases are the platform's own: it masks email and IP addresses in data that leaves it and in its logs, after redaction. The SDK does not mask them and ignores those cases.",
     "marker": "[redacted]",
     "cases": [
         {
@@ -66,6 +66,33 @@
             "name": "ordinary values are left alone",
             "input": { "order_number": "A-10023", "route": "checkout.store", "path": "/checkout", "count": 3, "ok": true, "url": "https://example.test/orders?page=2", "author": "Token Ring Labs" },
             "expected": { "order_number": "A-10023", "route": "checkout.store", "path": "/checkout", "count": 3, "ok": true, "url": "https://example.test/orders?page=2", "author": "Token Ring Labs" }
+        }
+    ],
+    "personal_data_cases": [
+        {
+            "name": "email address in a string",
+            "input": "Sign-in failed for dev@example.test",
+            "expected": "Sign-in failed for [email]"
+        },
+        {
+            "name": "IPv4 address in a string",
+            "input": "Refused 203.0.113.7 after 5 attempts",
+            "expected": "Refused [ip] after 5 attempts"
+        },
+        {
+            "name": "IPv6 addresses in a string",
+            "input": "client 2001:db8::1 via ::1",
+            "expected": "client [ip] via [ip]"
+        },
+        {
+            "name": "addresses at depth",
+            "input": { "user": { "email": "ops@example.org", "ip": "198.51.100.23" }, "forwarded": ["192.0.2.10", "2001:db8:0:0:0:0:0:2"] },
+            "expected": { "user": { "email": "[email]", "ip": "[ip]" }, "forwarded": ["[ip]", "[ip]"] }
+        },
+        {
+            "name": "versions, times and invalid addresses are left alone",
+            "input": { "release": "1.2.3", "at": "2026-11-06T10:00:00Z", "clock": "10:00:00", "build": "999.1.1.1", "count": 3 },
+            "expected": { "release": "1.2.3", "at": "2026-11-06T10:00:00Z", "clock": "10:00:00", "build": "999.1.1.1", "count": 3 }
         }
     ]
 }

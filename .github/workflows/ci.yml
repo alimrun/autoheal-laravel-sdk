@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: PHP ${{ matrix.php }}, Laravel ${{ matrix.laravel }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.3", "8.4"]
+        laravel: ["11", "12", "13"]
+        include:
+          - laravel: "11"
+            testbench: "^9.0"
+          - laravel: "12"
+            testbench: "^10.0"
+          - laravel: "13"
+            testbench: "^11.0"
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer:v2
+
+      - name: Pin Laravel ${{ matrix.laravel }}
+        run: |
+          composer require --no-update --no-interaction \
+            "illuminate/console:^${{ matrix.laravel }}.0" \
+            "illuminate/http:^${{ matrix.laravel }}.0" \
+            "illuminate/routing:^${{ matrix.laravel }}.0" \
+            "illuminate/support:^${{ matrix.laravel }}.0"
+          composer require --dev --no-update --no-interaction "orchestra/testbench:${{ matrix.testbench }}"
+
+      # Laravel 11 is past its security support, and Composer refuses every 11.x release for its
+      # open advisories. Its job still proves the SDK works there; it installs with the advisory
+      # block off and skips the audit, which would only list the framework's own advisories.
+      - name: Allow Laravel 11 despite its advisories
+        if: matrix.laravel == '11'
+        run: composer config policy.advisories.block false
+
+      - run: composer update --prefer-dist --no-interaction --no-progress --with-all-dependencies
+
+      - run: composer audit
+        if: matrix.laravel != '11'
+
+      - run: vendor/bin/pint --test
+      - run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress
+
+      # Includes tests/Unit/RedactorTest.php, which runs the redaction cases shared with the
+      # platform (tests/Fixtures/redaction-cases.json, a copy of the platform's contract).
+      - run: vendor/bin/pest
+
+  secrets:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # Fails on any finding and prints the file, line and rule, never the value. The allowlist for
+      # the made-up secrets in the shared redaction cases is .gitleaks.toml.
+      - name: Scan the history for secrets
+        run: >
+          docker run --rm
+          -v "$PWD:/repo" -w /repo
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*'
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          detect --source /repo --config /repo/.gitleaks.toml --redact --no-banner --verbose

@@ -1,0 +1,13 @@
+# Secret scanning, run by the `secrets` job in .github/workflows/ci.yml. The default rules apply;
+# the allowlist covers only the made-up secrets that test redaction. A real secret is never
+# allowlisted; rotate it and remove it from history instead.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Made-up secrets in the shared redaction cases and test code"
+paths = [
+    '''^tests/Fixtures/redaction-cases\.json$''',
+    '''^tests/.*\.php$''',
+]
